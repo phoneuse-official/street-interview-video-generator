@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Street Interview Video Generator</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <section class="control-panel">
+        <div class="brand-row">
+          <div>
+            <p class="eyebrow">AI video workflow</p>
+            <h1>Street Interview Generator</h1>
+          </div>
+          <span class="status-pill" id="healthStatus">Checking</span>
+        </div>
+
+        <div class="reference-strip" id="referenceStrip"></div>
+
+        <form id="briefForm" class="brief-form">
+          <label>
+            Interviewee
+            <textarea name="interviewee" rows="4"></textarea>
+          </label>
+          <label>
+            Interviewer
+            <textarea name="interviewer" rows="3"></textarea>
+          </label>
+          <label>
+            Location
+            <textarea name="location" rows="3"></textarea>
+          </label>
+          <label>
+            Lighting
+            <textarea name="lighting" rows="2"></textarea>
+          </label>
+          <label>
+            Outfit / Action
+            <textarea name="outfitAction" rows="2"></textarea>
+          </label>
+          <label>
+            Vibe
+            <textarea name="vibe" rows="2"></textarea>
+          </label>
+
+          <div class="field-grid">
+            <label>
+              Style
+              <select name="qualityMode">
+                <option value="sharp_clean">Sharp and clean</option>
+                <option value="raw_gritty">Raw and gritty</option>
+              </select>
+            </label>
+            <label>
+              Brand
+              <input name="brand" value="STREETBEAT" />
+            </label>
+            <label>
+              Clear subjects
+              <input name="subjectCount" type="number" min="1" max="6" value="2" />
+            </label>
+            <label>
+              Provider
+              <select name="provider">
+                <option value="mock">Local mock</option>
+                <option value="google_veo">Google Veo native audio</option>
+                <option value="fal_kling">fal Kling</option>
+                <option value="runway">Runway slot</option>
+                <option value="luma">Luma slot</option>
+                <option value="openai_sora">Sora slot</option>
+              </select>
+            </label>
+            <label>
+              Mode
+              <select name="generationMode">
+                <option value="single_test_shot">Single test shot</option>
+                <option value="luel_30s">Luel 30s campaign</option>
+              </select>
+            </label>
+          </div>
+
+          <div id="campaignPanel" class="campaign-panel hidden"></div>
+
+          <label class="check-row">
+            <input name="usesRealPeople" type="checkbox" checked />
+            Uses authorized real-person references
+          </label>
+          <label class="check-row">
+            <input name="consentConfirmed" type="checkbox" />
+            I confirm rights and consent for all referenced people
+          </label>
+          <label>
+            Consent note
+            <input name="rightsHolderName" placeholder="Name, project, or source of authorization" />
+          </label>
+
+          <div class="button-row">
+            <button type="submit">Create generation</button>
+            <button type="button" id="renderButton" disabled>Approve keyframes and render</button>
+            <button type="button" id="assembleButton" disabled>Assemble final cut</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="workspace-panel">
+        <div class="summary-bar">
+          <div>
+            <p class="eyebrow">Generation</p>
+            <h2 id="generationTitle">No generation yet</h2>
+          </div>
+          <a id="downloadLink" class="download-link hidden" href="#">Download MP4</a>
+        </div>
+
+        <div id="warningBox" class="warning-box hidden"></div>
+
+        <div class="video-preview">
+          <video id="finalVideo" controls playsinline></video>
+          <div id="emptyVideo" class="empty-video">
+            <span>9:16</span>
+            <p>Generated MP4 preview appears here after approval.</p>
+          </div>
+        </div>
+
+        <div class="shot-grid" id="shotGrid"></div>
+      </section>
+    </main>
+    <script src="/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,14 @@
+{
+  "name": "street-interview-video-generator",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Provider-agnostic MVP for generating multi-shot street interview videos from SOP-style briefs.",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
