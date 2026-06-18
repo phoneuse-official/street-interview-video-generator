@@ -1,62 +1,65 @@
 const { MockVideoProvider } = require("./mockProvider");
-const { FalKlingProvider } = require("./falKlingProvider");
-const { GoogleVeoProvider } = require("./googleVeoProvider");
-const { PlaceholderProvider } = require("./placeholderProvider");
+
+class OmniApimartProvider {
+  constructor() {
+    this.id = "omni_apimart";
+    this.label = "APIMart Omni-Flash-Ext";
+  }
+
+  configured() {
+    return Boolean(process.env.OMNI_API_KEY || process.env.APIMART_API_KEY);
+  }
+
+  validateInputs() {
+    return { ok: true, errors: [], warnings: [] };
+  }
+
+  estimateCost(shots) {
+    const seconds = shots.reduce((sum, shot) => sum + (shot.durationSec || 0), 0);
+    return {
+      provider: this.id,
+      currency: "credits",
+      estimatedCents: null,
+      display: "APIMart-priced",
+      seconds,
+      notes: "Omni cost is returned by APIMart after task completion."
+    };
+  }
+
+  createVideoJob() {
+    throw new Error("Use /api/generations/:id/omni-video for Omni video generation.");
+  }
+}
 
 function createProvider(providerId) {
-  if (providerId === "fal_kling") return new FalKlingProvider();
-  if (providerId === "google_veo") return new GoogleVeoProvider();
-  if (providerId === "runway") return new PlaceholderProvider("runway", "Runway");
-  if (providerId === "luma") return new PlaceholderProvider("luma", "Luma");
-  if (providerId === "openai_sora") return new PlaceholderProvider("openai_sora", "OpenAI Sora");
+  if (providerId === "omni_apimart") return new OmniApimartProvider();
   return new MockVideoProvider();
 }
 
 function listProviders() {
   return [
     {
+      id: "openai_image",
+      label: "GPT Image first-frame generator",
+      live: true,
+      configured: Boolean(process.env.OPENAI_API_KEY || process.env.VECTORENGINE_API_KEY),
+      notes: "Creates reusable 9:16 first frames through the VectorEngine/OpenAI-compatible image gateway."
+    },
+    {
+      id: "omni_apimart",
+      label: "APIMart Omni-Flash-Ext",
+      live: true,
+      configured: Boolean(process.env.OMNI_API_KEY || process.env.APIMART_API_KEY),
+      notes: "Current production image-to-video path. Uses the approved first frame and final script."
+    },
+    {
       id: "mock",
       label: "Local Mock Renderer",
-      live: true,
+      live: false,
       configured: true,
-      notes: "Creates a real 9:16 MP4 locally with ffmpeg for end-to-end MVP testing."
-    },
-    {
-      id: "fal_kling",
-      label: "fal Kling v3 Image-to-Video",
-      live: true,
-      configured: Boolean(process.env.FAL_KEY),
-      notes: "Requires FAL_KEY and public keyframe image URLs."
-    },
-    {
-      id: "google_veo",
-      label: "Google Veo 3.1 Native Audio",
-      live: true,
-      configured: Boolean(process.env.GEMINI_API_KEY),
-      notes: "Preferred Luel 30s provider. Uses native dialogue audio, 9:16 output, and Veo extension."
-    },
-    {
-      id: "runway",
-      label: "Runway",
-      live: false,
-      configured: false,
-      notes: "Scaffolded provider slot."
-    },
-    {
-      id: "luma",
-      label: "Luma",
-      live: false,
-      configured: false,
-      notes: "Scaffolded provider slot."
-    },
-    {
-      id: "openai_sora",
-      label: "OpenAI Sora",
-      live: false,
-      configured: false,
-      notes: "Scaffolded provider slot; real-person policy review required before live use."
+      notes: "Local ffmpeg-only test renderer for backend smoke tests."
     }
   ];
 }
 
-module.exports = { createProvider, listProviders };
+module.exports = { createProvider, listProviders, OmniApimartProvider };

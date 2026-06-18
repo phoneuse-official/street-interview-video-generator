@@ -28,9 +28,7 @@ function buildKeyframePrompt({ brief, shot, mode }) {
     "This image is a clean start frame for image-to-video generation, not a finished ad.",
     "Do not include captions, subtitles, app UI, watermarks, timestamps, logos, or any on-screen text.",
     "Keep the composition suitable for a phone-shot TikTok or Instagram Reel.",
-    mode === "luel_30s"
-      ? "Use synthetic adults only; this is an AI-generated concept video, not a real testimonial."
-      : "Use only authorized real-person references if the brief says real people are used.",
+    "Use only synthetic people or authorized real-person references when the brief explicitly says real people are used.",
     "",
     `Brand context: ${brief.brand}.`,
     `Shot title: ${shot.order}. ${shot.title}.`,

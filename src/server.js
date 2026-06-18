@@ -6,18 +6,9 @@ const { createId } = require("./id");
 const { createStorage } = require("./storage");
 const { normalizeBrief, validateBrief, assertRealPersonConsent, normalizeProvider } = require("./domain/briefSchema");
 const { planShots, estimateDuration } = require("./domain/shotPlanner");
-const { planContinuity } = require("./domain/continuityPlan");
-const { profileForReference, applyReferenceProfile } = require("./domain/referenceProfiles");
-const { applyCampaignPreset, planLuel30sCampaign, LUEL_30S_CAMPAIGN } = require("./domain/campaignPresets");
 const { createProvider, listProviders } = require("./providers");
 const { OpenAIImageProvider } = require("./providers/openaiImageProvider");
-const {
-  assembleMockVideo,
-  downloadUrlToFile,
-  extractLastFrame,
-  assembleVideoFiles,
-  assembleLuelCampaignVideo
-} = require("./video/assembler");
+const { downloadUrlToFile } = require("./video/assembler");
 
 loadDotEnv();
 loadDotEnv(path.join(process.cwd(), ".env.local"), { override: true });
@@ -56,13 +47,7 @@ function findReferenceImage(id) {
 }
 
 function normalizeGenerationMode(mode) {
-  if (mode === "luel_30s") return "luel_30s";
-  if (mode === "continuity_60") return "continuity_60";
   return "single_test_shot";
-}
-
-function isSequentialMode(generation) {
-  return generation.mode === "continuity_60" || generation.mode === "luel_30s";
 }
 
 function sendJson(res, status, payload) {
@@ -387,29 +372,6 @@ function makeKeyframes(generationId, shots, referenceImage = null) {
   }));
 }
 
-function makeContinuityKeyframes(generationId, shots, referenceImage = null) {
-  return shots.map((shot, index) => ({
-    shotId: shot.id,
-    status: index === 0 ? "ready_for_approval" : "waiting_previous_frame",
-    previewUrl: index === 0 && referenceImage
-      ? `/api/reference-images/${referenceImage.id}`
-      : `/api/generations/${generationId}/keyframes/${shot.id}.svg`,
-    imageUrl: null,
-    localPath: index === 0 ? referenceImage?.path || null : null,
-    referenceImageId: referenceImage?.id || null,
-    elements: referenceImage
-      ? [
-          {
-            id: "interview-setup",
-            label: "Interview setup continuity reference",
-            localPath: referenceImage.path,
-            referenceLocalPaths: [referenceImage.path]
-          }
-        ]
-      : []
-  }));
-}
-
 function generationDir(generation) {
   return path.join(GENERATED_DIR, generation.id);
 }
@@ -418,23 +380,6 @@ function shouldGenerateKeyframes(providerId) {
   if (process.env.GENERATE_GPT_KEYFRAMES === "0") return false;
   if (process.env.GENERATE_GPT_KEYFRAMES === "false") return false;
   return providerId !== "mock" && imageProvider.configured();
-}
-
-function findShot(generation, shotId) {
-  return generation.shots.find((shot) => shot.id === shotId) || null;
-}
-
-function orderOfShot(generation, shotId) {
-  const shot = findShot(generation, shotId);
-  return shot ? shot.order : 0;
-}
-
-function activeJobs(generation) {
-  return (generation.videoJobs || []).filter((job) => job.status === "queued" || job.status === "running");
-}
-
-function completedRemoteForShot(generation, shotId) {
-  return (generation.remoteVideos || []).find((video) => video.shotId === shotId && video.url) || null;
 }
 
 function contentTypeForFile(filePath) {
@@ -791,28 +736,6 @@ async function refreshOmniGeneration(generation) {
   return generation;
 }
 
-function buildContinuityStartKeyframe(generation, shot) {
-  const keyframe = generation.keyframes.find((item) => item.shotId === shot.id) || {};
-  if (shot.order === 1) return keyframe;
-
-  const previousShot = generation.shots.find((item) => item.order === shot.order - 1);
-  const previousVideo = previousShot ? completedRemoteForShot(generation, previousShot.id) : null;
-  if (!previousVideo?.lastFramePath) {
-    const error = new Error(`Previous segment ${previousShot?.id || shot.order - 1} has no extracted last frame yet.`);
-    error.statusCode = 409;
-    throw error;
-  }
-
-  return {
-    ...keyframe,
-    localPath: generation.provider === "google_veo" ? null : previousVideo.lastFramePath,
-    extensionVideoPath: generation.provider === "google_veo" ? previousVideo.localPath : null,
-    previewUrl: `/generated/${generation.id}/frames/${path.basename(previousVideo.lastFramePath)}`,
-    status: "ready_from_previous_frame",
-    elements: generation.continuityElements || keyframe.elements || []
-  };
-}
-
 async function generateGptKeyframes(generation) {
   if (!shouldGenerateKeyframes(generation.provider)) {
     return generation;
@@ -876,77 +799,6 @@ async function generateGptKeyframes(generation) {
   return generation;
 }
 
-async function materializeRemoteVideo(generation, job, provider) {
-  if (completedRemoteForShot(generation, job.shotId)) return generation;
-  const result = await provider.downloadResult(job);
-  if (!result.videoUrl) {
-    throw new Error(`Provider completed ${job.shotId}, but no video URL was returned.`);
-  }
-
-  const shot = findShot(generation, job.shotId);
-  const dir = generationDir(generation);
-  const clipPath = path.join(dir, "segments", `${String(shot?.order || 0).padStart(2, "0")}-${job.shotId}.mp4`);
-  const lastFramePath = path.join(dir, "frames", `${String(shot?.order || 0).padStart(2, "0")}-${job.shotId}-last.png`);
-  await downloadUrlToFile(result.videoUrl, clipPath, { headers: result.downloadHeaders || {} });
-  await extractLastFrame({ inputPath: clipPath, outputPath: lastFramePath });
-
-  generation.remoteVideos = [
-    ...(generation.remoteVideos || []),
-    {
-      shotId: job.shotId,
-      provider: job.provider,
-      url: result.videoUrl,
-      downloadHeaders: result.downloadHeaders || {},
-      raw: result.raw,
-      localPath: clipPath,
-      lastFramePath
-    }
-  ];
-  generation.keyframes = generation.keyframes.map((keyframe) =>
-    keyframe.shotId === job.shotId
-      ? {
-          ...keyframe,
-          status: "completed",
-          outputVideoUrl: result.videoUrl,
-          outputLocalPath: clipPath,
-          lastFramePath
-        }
-      : keyframe
-  );
-  return generation;
-}
-
-async function startNextContinuityJob(generation, provider) {
-  if (activeJobs(generation).length) return generation;
-  const nextShot = generation.shots.find((shot) => !completedRemoteForShot(generation, shot.id));
-  if (!nextShot) {
-    generation.status = "segments_completed";
-    return generation;
-  }
-
-  const keyframe = buildContinuityStartKeyframe(generation, nextShot);
-  const validation = provider.validateInputs({ shots: [nextShot], keyframes: [keyframe] });
-  if (!validation.ok) {
-    const error = new Error(validation.errors.join(" "));
-    error.statusCode = 422;
-    throw error;
-  }
-  const job = await provider.createVideoJob({ generationId: generation.id, shot: nextShot, keyframe });
-  generation.videoJobs = [...(generation.videoJobs || []), job];
-  generation.keyframes = generation.keyframes.map((item) =>
-    item.shotId === nextShot.id
-      ? {
-          ...item,
-          ...keyframe,
-          status: "submitted",
-          startedAt: new Date().toISOString()
-        }
-      : item
-  );
-  generation.status = "rendering";
-  return generation;
-}
-
 async function createBrief(req, res) {
   const body = await readBody(req);
   const brief = normalizeBrief({ ...body, id: createId("brief") });
@@ -968,30 +820,14 @@ async function createGeneration(req, res) {
   }
   const providerId = normalizeProvider(body.provider || "mock");
   const mode = normalizeGenerationMode(body.mode);
-  const defaultReferenceId = mode === "luel_30s" ? "kled-sidewalk" : REFERENCE_IMAGES[0]?.id;
-  const referenceImage = findReferenceImage(body.referenceImageId) || findReferenceImage(defaultReferenceId) || REFERENCE_IMAGES[0];
-  brief = mode === "luel_30s"
-    ? applyCampaignPreset(brief, LUEL_30S_CAMPAIGN.id)
-    : body.applyReferenceProfile === false
-    ? brief
-    : applyReferenceProfile(brief, referenceImage.id);
+  const referenceImage = findReferenceImage(body.referenceImageId) || findReferenceImage(REFERENCE_IMAGES[0]?.id) || REFERENCE_IMAGES[0];
   assertRealPersonConsent(brief);
-  const continuityPlan = mode === "continuity_60" ? planContinuity(brief, { segmentCount: body.segmentCount || 8 }) : null;
-  const luelPlan = mode === "luel_30s" ? planLuel30sCampaign(brief) : null;
-  if (luelPlan?.scriptValidation && !luelPlan.scriptValidation.ok) {
-    sendJson(res, 422, { error: "CAMPAIGN_SCRIPT_UNSAFE", validation: luelPlan.scriptValidation });
-    return;
-  }
-  const shots = luelPlan
-    ? luelPlan.segments
-    : continuityPlan
-    ? continuityPlan.segments
-    : planShots(brief, {
-        shotCount: body.shotCount || (providerId === "fal_kling" ? 1 : 6),
-        minShotCount: providerId === "fal_kling" ? 1 : 4
-      });
+  const shots = planShots(brief, {
+    shotCount: body.shotCount || 1,
+    minShotCount: 1
+  });
   const provider = createProvider(providerId);
-  const targetDurationSec = luelPlan?.targetDurationSec || continuityPlan?.targetDurationSec || estimateDuration(shots);
+  const targetDurationSec = estimateDuration(shots);
   const generation = {
     id: createId("gen"),
     briefId: brief.id,
@@ -1002,37 +838,8 @@ async function createGeneration(req, res) {
     shots,
     keyframes: [],
     videoJobs: [],
-    costEstimate: provider.estimateCost(shots, { mode, campaign: luelPlan?.campaign, targetDurationSec }),
+    costEstimate: provider.estimateCost(shots, { mode, targetDurationSec }),
     durationSec: targetDurationSec,
-    continuityPlan,
-    luelPlan,
-    campaign: luelPlan
-      ? {
-          id: LUEL_30S_CAMPAIGN.id,
-          client: LUEL_30S_CAMPAIGN.client,
-          title: LUEL_30S_CAMPAIGN.title,
-          audience: LUEL_30S_CAMPAIGN.audience,
-          topic: LUEL_30S_CAMPAIGN.topic,
-          tone: LUEL_30S_CAMPAIGN.tone,
-          disclosure: LUEL_30S_CAMPAIGN.disclosure,
-          script: luelPlan.script,
-          scriptText: luelPlan.scriptText,
-          scriptValidation: luelPlan.scriptValidation,
-          finalCardSec: luelPlan.finalCardSec,
-          audioStrategy: luelPlan.audioStrategy,
-          videoChainMode: luelPlan.videoChainMode
-        }
-      : null,
-    continuityElements: referenceImage
-      ? [
-          {
-            id: "interview-setup",
-            label: "Interview setup continuity reference",
-            localPath: referenceImage.path,
-            referenceLocalPaths: [referenceImage.path]
-          }
-        ]
-      : [],
     finalVideoUrl: null,
     remoteVideos: [],
     referenceImageId: referenceImage?.id || null,
@@ -1040,9 +847,7 @@ async function createGeneration(req, res) {
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString()
   };
-  generation.keyframes = continuityPlan || luelPlan
-    ? makeContinuityKeyframes(generation.id, shots, referenceImage)
-    : makeKeyframes(generation.id, shots, referenceImage);
+  generation.keyframes = makeKeyframes(generation.id, shots, referenceImage);
   await generateGptKeyframes(generation);
   storage.saveGeneration(generation);
   sendJson(res, 201, { generation });
@@ -1052,274 +857,7 @@ async function refreshGeneration(generation) {
   if (generation?.omniJob && generation.status === "rendering") {
     return refreshOmniGeneration(generation);
   }
-  if (!generation || generation.status !== "rendering" || generation.provider === "mock") return generation;
-  const provider = createProvider(generation.provider);
-  const updatedJobs = [];
-
-  for (const job of generation.videoJobs) {
-    if (job.status === "completed" || job.status === "failed") {
-      updatedJobs.push(job);
-      continue;
-    }
-    try {
-      updatedJobs.push(await provider.getJobStatus(job));
-    } catch (error) {
-      updatedJobs.push({
-        ...job,
-        status: "failed",
-        progress: job.progress || 0,
-        error: error.message,
-        updatedAt: Date.now()
-      });
-    }
-  }
-
-  generation.videoJobs = updatedJobs;
-  const failed = updatedJobs.filter((job) => job.status === "failed");
-  if (failed.length) {
-    generation.status = "failed";
-    generation.errors = failed.map((job) => job.error || `Shot ${job.shotId} failed.`);
-  }
-
-  if (generation.status !== "failed") {
-    for (const job of updatedJobs.filter((item) => item.status === "completed")) {
-      try {
-        generation = await materializeRemoteVideo(generation, job, provider);
-      } catch (error) {
-        generation.status = "failed";
-        generation.errors = [...(generation.errors || []), error.message];
-      }
-    }
-  }
-
-  if (generation.status !== "failed") {
-    const completedCount = (generation.remoteVideos || []).length;
-    if (isSequentialMode(generation)) {
-      if (completedCount >= generation.shots.length) {
-        generation.status = "segments_completed";
-      } else {
-        try {
-          generation = await startNextContinuityJob(generation, provider);
-        } catch (error) {
-          generation.status = "failed";
-          generation.errors = [...(generation.errors || []), error.message];
-        }
-      }
-    } else if (updatedJobs.length > 0 && updatedJobs.every((job) => job.status === "completed")) {
-      generation.finalVideoUrl = generation.remoteVideos?.[0]?.url || null;
-      generation.status = generation.finalVideoUrl ? "completed" : "failed";
-      if (!generation.finalVideoUrl) {
-        generation.errors = [...(generation.errors || []), "Provider completed, but no downloadable video was found."];
-      }
-    }
-  }
-
-  generation.updatedAt = new Date().toISOString();
-  storage.saveGeneration(generation);
   return generation;
-}
-
-async function approveKeyframes(req, res, id) {
-  const body = await readBody(req);
-  const generation = storage.getGeneration(id);
-  if (!generation) {
-    sendJson(res, 404, { error: "GENERATION_NOT_FOUND" });
-    return;
-  }
-  assertRealPersonConsent(generation.brief);
-  const selected = new Set(body.selectedShotIds || generation.shots.map((shot) => shot.id));
-  generation.shots = generation.shots.filter((shot) => selected.has(shot.id));
-  generation.keyframes = generation.keyframes
-    .filter((keyframe) => selected.has(keyframe.shotId))
-    .map((keyframe) => ({
-      ...keyframe,
-      imageUrl: body.keyframeOverrides?.[keyframe.shotId] || keyframe.imageUrl,
-      status: "approved"
-    }));
-
-  const provider = createProvider(generation.provider);
-  const validation =
-    isSequentialMode(generation) && generation.provider !== "mock"
-      ? provider.validateInputs({ shots: [generation.shots[0]], keyframes: [generation.keyframes[0]] })
-      : provider.validateInputs({ shots: generation.shots, keyframes: generation.keyframes });
-  if (!validation.ok && generation.provider !== "mock") {
-    sendJson(res, 422, { error: "PROVIDER_INPUT_INVALID", validation });
-    return;
-  }
-
-  generation.status = "rendering";
-  generation.updatedAt = new Date().toISOString();
-  generation.videoJobs = [];
-  if (generation.provider !== "mock" && isSequentialMode(generation)) {
-    await startNextContinuityJob(generation, provider);
-  } else {
-    generation.videoJobs = await Promise.all(
-      generation.shots.map((shot) => {
-        const keyframe = generation.keyframes.find((item) => item.shotId === shot.id);
-        return provider.createVideoJob({ generationId: generation.id, shot, keyframe });
-      })
-    );
-  }
-  storage.saveGeneration(generation);
-
-  if (generation.provider === "mock") {
-    const result = await assembleMockVideo({ generation, outputRoot: GENERATED_DIR });
-    let finalResult = result;
-    if (generation.mode === "luel_30s") {
-      const luelPath = path.join(generationDir(generation), "final-luel.mp4");
-      finalResult = await assembleLuelCampaignVideo({
-        inputPaths: result.clips,
-        outputPath: luelPath,
-        script: generation.campaign?.script,
-        targetDurationSec: generation.durationSec,
-        finalCardSec: generation.campaign?.finalCardSec || 1,
-        useLastClipOnly: false
-      });
-    }
-    generation.status = "completed";
-    generation.finalVideoUrl = generation.mode === "luel_30s" ? `/generated/${generation.id}/final-luel.mp4` : `/generated/${generation.id}/final.mp4`;
-    generation.assembly = {
-      ...finalResult,
-      sourceMock: result.finalPath,
-      clips: result.clips
-    };
-    generation.videoJobs = generation.videoJobs.map((job) => ({
-      ...job,
-      status: "completed",
-      progress: 100,
-      videoUrl: generation.finalVideoUrl,
-      updatedAt: Date.now()
-    }));
-  }
-
-  generation.updatedAt = new Date().toISOString();
-  storage.saveGeneration(generation);
-  sendJson(res, 200, { generation, validation });
-}
-
-async function assembleFinalCut(req, res, id) {
-  let generation = storage.getGeneration(id);
-  if (!generation) {
-    sendJson(res, 404, { error: "GENERATION_NOT_FOUND" });
-    return;
-  }
-  generation = await refreshGeneration(generation);
-  const remoteVideos = generation.remoteVideos || [];
-  if (remoteVideos.length < generation.shots.length) {
-    sendJson(res, 409, {
-      error: "SEGMENTS_NOT_READY",
-      message: `Need ${generation.shots.length} completed segments, found ${remoteVideos.length}.`
-    });
-    return;
-  }
-
-  const sortedVideos = [...remoteVideos].sort((a, b) => orderOfShot(generation, a.shotId) - orderOfShot(generation, b.shotId));
-  const clipPaths = [];
-  for (const video of sortedVideos) {
-    if (video.localPath && fs.existsSync(video.localPath)) {
-      clipPaths.push(video.localPath);
-      continue;
-    }
-    const shot = findShot(generation, video.shotId);
-    const clipPath = path.join(generationDir(generation), "segments", `${String(shot?.order || 0).padStart(2, "0")}-${video.shotId}.mp4`);
-    await downloadUrlToFile(video.url, clipPath, { headers: video.downloadHeaders || {} });
-    video.localPath = clipPath;
-    clipPaths.push(clipPath);
-  }
-
-  const finalPath = path.join(generationDir(generation), generation.mode === "luel_30s" ? "final-luel.mp4" : "final-continuity.mp4");
-  if (generation.mode === "luel_30s") {
-    await assembleLuelCampaignVideo({
-      inputPaths: clipPaths,
-      outputPath: finalPath,
-      script: generation.campaign?.script,
-      targetDurationSec: generation.durationSec,
-      finalCardSec: generation.campaign?.finalCardSec || 1,
-      useLastClipOnly: generation.provider === "google_veo"
-    });
-  } else {
-    await assembleVideoFiles({ clipPaths, outputPath: finalPath });
-  }
-  generation.remoteVideos = sortedVideos;
-  generation.status = "completed";
-  generation.finalVideoUrl = generation.mode === "luel_30s"
-    ? `/generated/${generation.id}/final-luel.mp4`
-    : `/generated/${generation.id}/final-continuity.mp4`;
-  generation.assembly = {
-    finalPath,
-    clips: clipPaths,
-    durationSec: generation.durationSec
-  };
-  generation.updatedAt = new Date().toISOString();
-  storage.saveGeneration(generation);
-  sendJson(res, 200, { generation });
-}
-
-async function regenerateSegment(req, res, id) {
-  const body = await readBody(req);
-  let generation = storage.getGeneration(id);
-  if (!generation) {
-    sendJson(res, 404, { error: "GENERATION_NOT_FOUND" });
-    return;
-  }
-  if (generation.provider === "mock") {
-    sendJson(res, 409, { error: "MOCK_REGEN_NOT_SUPPORTED", message: "Use Create generation again for local mock output." });
-    return;
-  }
-  if (activeJobs(generation).length) {
-    sendJson(res, 409, { error: "GENERATION_ACTIVE", message: "Wait for the current segment to finish before regenerating." });
-    return;
-  }
-
-  const shotId = body.shotId || generation.errors?.[0]?.shotId || generation.shots[generation.shots.length - 1]?.id;
-  const targetShot = findShot(generation, shotId);
-  if (!targetShot) {
-    sendJson(res, 404, { error: "SHOT_NOT_FOUND" });
-    return;
-  }
-
-  const targetOrder = targetShot.order;
-  generation.errors = [];
-  generation.finalVideoUrl = null;
-  generation.assembly = null;
-  generation.remoteVideos = (generation.remoteVideos || []).filter((video) => orderOfShot(generation, video.shotId) < targetOrder);
-  generation.videoJobs = (generation.videoJobs || []).filter((job) => orderOfShot(generation, job.shotId) < targetOrder);
-  generation.keyframes = generation.keyframes.map((keyframe) => {
-    const order = orderOfShot(generation, keyframe.shotId);
-    if (order < targetOrder) return keyframe;
-    if (order === 1) {
-      const referenceImage = findReferenceImage(generation.referenceImageId) || REFERENCE_IMAGES[0];
-      return {
-        ...keyframe,
-        status: "ready_for_approval",
-        localPath: referenceImage.path,
-        previewUrl: `/api/reference-images/${referenceImage.id}`,
-        outputVideoUrl: null,
-        outputLocalPath: null,
-        lastFramePath: null
-      };
-    }
-    return {
-      ...keyframe,
-      status: order === targetOrder ? "ready_from_previous_frame" : "waiting_previous_frame",
-      localPath: null,
-      outputVideoUrl: null,
-      outputLocalPath: null,
-      lastFramePath: null
-    };
-  });
-
-  const provider = createProvider(generation.provider);
-  generation.status = "rendering";
-  try {
-    await startNextContinuityJob(generation, provider);
-  } catch (error) {
-    generation.status = "failed";
-    generation.errors = [error.message];
-  }
-  generation.updatedAt = new Date().toISOString();
-  storage.saveGeneration(generation);
-  sendJson(res, 200, { generation });
 }
 
 async function handleApi(req, res, url) {
@@ -1349,8 +887,7 @@ async function handleApi(req, res, url) {
       images: REFERENCE_IMAGES.map(({ id, label }) => ({
         id,
         label,
-        url: `/api/reference-images/${id}`,
-        defaults: profileForReference(id)
+        url: `/api/reference-images/${id}`
       }))
     });
     return;
@@ -1391,24 +928,9 @@ async function handleApi(req, res, url) {
     sendJson(res, 200, { generation });
     return;
   }
-  const approveMatch = url.pathname.match(/^\/(?:api\/)?generations\/([^/]+)\/approve-keyframes$/);
-  if (req.method === "POST" && approveMatch) {
-    await approveKeyframes(req, res, approveMatch[1]);
-    return;
-  }
   const omniMatch = url.pathname.match(/^\/api\/generations\/([^/]+)\/omni-video$/);
   if (req.method === "POST" && omniMatch) {
     await submitOmniVideo(req, res, omniMatch[1]);
-    return;
-  }
-  const regenerateMatch = url.pathname.match(/^\/(?:api\/)?generations\/([^/]+)\/regenerate-segment$/);
-  if (req.method === "POST" && regenerateMatch) {
-    await regenerateSegment(req, res, regenerateMatch[1]);
-    return;
-  }
-  const assembleMatch = url.pathname.match(/^\/(?:api\/)?generations\/([^/]+)\/assemble-final$/);
-  if (req.method === "POST" && assembleMatch) {
-    await assembleFinalCut(req, res, assembleMatch[1]);
     return;
   }
   const downloadMatch = url.pathname.match(/^\/(?:api\/)?generations\/([^/]+)\/download$/);
@@ -1417,6 +939,10 @@ async function handleApi(req, res, url) {
     if (generation?.finalVideoUrl?.startsWith("http")) {
       res.writeHead(302, { Location: generation.finalVideoUrl });
       res.end();
+      return;
+    }
+    if (generation?.finalVideoLocalPath && fs.existsSync(generation.finalVideoLocalPath)) {
+      serveFile(res, generation.finalVideoLocalPath);
       return;
     }
     if (!generation?.assembly?.finalPath) return sendJson(res, 404, { error: "FINAL_VIDEO_NOT_READY" });

@@ -1,13 +1,17 @@
-# Street Interview AI Video Generator MVP
+# Street Interview Video Generator
 
-Local MVP for turning a street-interview brief into SOP-compliant shot prompts, keyframe approvals, provider-agnostic video jobs, and a 9:16 MP4 render.
+Local workflow app for generating vertical street-interview videos from a simple user idea.
 
-The current campaign-ready path is a 30s luel.ai contributor ad:
+Current pipeline:
 
-- Topic: "If your phone videos could help train AI, should you get paid?"
-- Audience: contributors, not enterprise buyers.
-- Provider target: Google Veo 3.1 native audio.
-- Export: 9:16 MP4 with captions, luel.ai brand bug, final card, normalized audio, and AI-generated disclosure.
+1. User picks a visual preset or writes a custom first-frame idea.
+2. Claude Sonnet expands that idea into a production-ready first-frame setup using the app's street-interview SOP.
+3. GPT Image 2 generates a 9:16 first frame through the VectorEngine/OpenAI-compatible gateway.
+4. The generated first frame is saved in the local first-frame library for reuse.
+5. User writes or asks Claude to generate a short English street-interview script.
+6. Omni-Flash-Ext receives the approved first frame and final script through APIMart and returns the final video.
+
+Generated media and task state are stored under `.data/`, which is intentionally ignored by git.
 
 ## Run
 
@@ -15,52 +19,46 @@ The current campaign-ready path is a 30s luel.ai contributor ad:
 npm start
 ```
 
-Open `http://localhost:4317`.
+Open `http://127.0.0.1:4317`.
 
-## What Works Now
+## Main Local API
 
-- `POST /briefs`: stores a normalized brief from the SOP's core questions.
-- `POST /generations`: creates 4-6 planned shots, prompts, keyframe previews, and a cost estimate.
-- `GET /generations/:id`: returns full generation state.
-- `POST /generations/:id/approve-keyframes`: approves keyframes and renders a local mock MP4 through `ffmpeg`.
-- `GET /generations/:id/download`: downloads the final MP4.
-- GPT Image keyframes can be generated before video approval through a VectorEngine/OpenAI-compatible Image API gateway.
-- Provider interface includes `mock`, `fal_kling`, `google_veo`, `runway`, `luma`, and `openai_sora`.
-- `luel_30s` mode creates a 4-segment 29s Veo chain plus a 1s brand close for a fixed 30s final cut.
-- `google_veo` is the live native-audio adapter scaffold for Veo 3.1 Fast/Standard through the Gemini API.
+- `POST /api/setups/expand`: uses Claude Sonnet to turn a rough visual idea into a structured first-frame setup and GPT Image prompt block.
+- `POST /api/scripts/generate`: uses Claude Sonnet to write or polish a natural 10-second street-interview script.
+- `POST /api/briefs`: stores the normalized visual brief.
+- `POST /api/generations`: generates and stores the GPT Image first frame.
+- `GET /api/first-frames`: lists reusable generated first frames.
+- `POST /api/generations/:id/omni-video`: uploads the selected first frame to APIMart and submits an Omni-Flash-Ext image-to-video task.
+- `GET /api/generations/:id`: refreshes generation state, including Omni task status and diagnostics.
+- `GET /api/generations/:id/download`: downloads the completed MP4.
 
-## Live Provider Notes
+## Environment
 
-`mock` is the complete local path. `fal_kling` is the visual test adapter and uses fal's queue API when `FAL_KEY` is set. It keeps `generate_audio: false`, so it is not the recommended final provider for luel.ai.
-
-`google_veo` is the preferred luel.ai final provider because Veo 3.1 supports native audio, 9:16 portrait output, reference images, and extension-style continuity. The app estimates both Fast draft and Standard final cost before launching paid jobs.
-
-GPT Image keyframes are generated with `gpt-image-2` by default when a live video provider is selected and a VectorEngine/OpenAI-compatible key is configured. The generated PNGs are stored under `.data/generated/<generation-id>/keyframes/` and used as provider start images.
-
-Runway, Luma, and Sora are intentionally scaffolded slots until credentials and final API policy choices are added.
-
-## Local API Key Setup
-
-Create a local `.env` file in this folder:
+Create `.env.local` in this folder:
 
 ```sh
-FAL_KEY=your_fal_key_here
-GEMINI_API_KEY=your_gemini_key_here
-VECTORENGINE_API_KEY=your_vectorengine_key_here
-VECTORENGINE_OPENAI_BASE_URL=https://your-vectorengine-openai-compatible-base/v1
+OPENAI_API_KEY=your_vectorengine_or_openai_compatible_key
+OPENAI_BASE_URL=https://api.vectorengine.ai/v1
+OPENAI_IMAGE_MODEL=gpt-image-2
+
+OMNI_API_KEY=your_apimart_key
+OMNI_BASE_URL=https://api.apimart.ai/v1
+OMNI_MODEL=Omni-Flash-Ext
 ```
 
-The app reads `.env` on startup. Restart `npm start` after changing it. Do not commit `.env`; it is ignored by `.gitignore`.
-
-Optional GPT Image settings:
+Optional settings:
 
 ```sh
-OPENAI_IMAGE_MODEL=gpt-image-2
+SCRIPT_MODEL=claude-sonnet-4-6
 OPENAI_IMAGE_SIZE=720x1280
 OPENAI_IMAGE_QUALITY=medium
 OPENAI_IMAGE_FORMAT=png
-GENERATE_GPT_KEYFRAMES=0 # disables GPT keyframes when needed
+GENERATE_GPT_KEYFRAMES=0
+PORT=4317
+HOST=127.0.0.1
 ```
+
+`.env`, `.env.local`, `.data/`, and `node_modules/` are ignored by git.
 
 ## Tests
 

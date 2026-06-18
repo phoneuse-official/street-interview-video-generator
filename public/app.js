@@ -544,7 +544,7 @@ form.addEventListener("submit", async (event) => {
       method: "POST",
       body: JSON.stringify({
         briefId: briefResponse.brief.id,
-        provider: "fal_kling",
+        provider: "omni_apimart",
         referenceImageId: "kled-sidewalk",
         applyReferenceProfile: false,
         mode: "single_test_shot",

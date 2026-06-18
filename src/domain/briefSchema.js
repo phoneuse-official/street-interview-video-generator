@@ -1,5 +1,5 @@
 const QUALITY_MODES = new Set(["sharp_clean", "raw_gritty"]);
-const PROVIDERS = new Set(["mock", "fal_kling", "google_veo", "runway", "luma", "openai_sora"]);
+const PROVIDERS = new Set(["mock", "omni_apimart"]);
 
 const DEFAULT_BRIEF = {
   interviewee:
