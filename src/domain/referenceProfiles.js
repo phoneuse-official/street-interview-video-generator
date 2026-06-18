@@ -1,4 +1,55 @@
 const REFERENCE_PROFILES = {
+  "kled-sidewalk": {
+    brand: "KLED",
+    interviewee:
+      "Young adult street interviewee holding a smartphone, casual city outfit, relaxed and slightly amused while answering a side hustle question. Keep the same face, phone, outfit, and stance across segments.",
+    interviewer:
+      "Friendly young street interviewer holding a plain black handheld microphone with a blank square mic flag, casual jacket and hoodie, focused on the interviewee and never performing to camera.",
+    location:
+      "Warm late-afternoon sidewalk near a fruit stand or food truck, palm trees, scooters, parked cars, soft pedestrians in the background, imperfect pavement and real street clutter",
+    lighting: "golden-hour phone HDR exposure, natural skin tones, realistic shadows, same sharpness and compression texture across segments",
+    outfitAction:
+      "interviewer moves the microphone toward whoever is speaking; interviewee holds the phone and answers naturally with small gestures",
+    vibe: "chill candid side-hustle street interview, believable phone video, not a polished ad",
+    visualLock:
+      "Keep the same two ordinary synthetic adults, same clothing, same phone, same microphone, same stance, and same casual street interview relationship. Nobody looks directly at the camera.",
+    backgroundLock:
+      "Keep the same sidewalk fruit stand or food truck, palm trees, scooters, parked cars, warm light, and background depth. Background people remain incidental and do not become focal."
+  },
+  "fruit-world": {
+    brand: "KLED",
+    interviewee:
+      "Original citrus fruit-person interviewee on the left holding a smartphone, amused and mid-conversation, tactile peel texture and simple expressive face",
+    interviewer:
+      "Original pear fruit-person interviewer on the right holding a plain black handheld microphone, friendly and listening",
+    location:
+      "Sunny fruit-market city sidewalk with fruit stand, crates of produce, palm trees, scooters, imperfect pavement, and background citizens who are fruit or plant people only",
+    lighting: "warm late-afternoon phone HDR lighting with tactile fruit texture and grounded street shadows",
+    outfitAction:
+      "pear interviewer moves the microphone between speakers; citrus interviewee holds the phone and reacts with small natural motions",
+    vibe: "surreal fruit-world street interview, funny but grounded, original and non-IP",
+    visualLock:
+      "Keep the same citrus interviewee and pear interviewer, same fruit textures, same phone, same microphone, and same positions. Do not turn them into humans, animals, toys, or different fruit characters.",
+    backgroundLock:
+      "No humans anywhere. Every visible pedestrian, vendor, driver, and passerby is a fruit-person or plant-person, including far background figures."
+  },
+  "tiny-ceo": {
+    brand: "KLED",
+    interviewee:
+      "Anonymous tiny adult CEO interviewee on the left holding a smartphone, mature adult face and adult proportions scaled down, generic non-famous features",
+    interviewer:
+      "Anonymous tiny adult CEO interviewer on the right holding a plain black handheld microphone, mature adult face and adult proportions scaled down",
+    location:
+      "Palm-lined corporate sidewalk beside a fruit stand or coffee truck, tiny briefcases, scooters, small office props, imperfect pavement, and background tiny adult CEOs",
+    lighting: "warm late-afternoon phone HDR with grounded street texture, not glossy animation",
+    outfitAction:
+      "interviewer holds the microphone near whoever speaks; interviewee answers while holding the phone with small adult gestures",
+    vibe: "surreal tiny adult CEO street interview with funny high-pitched voices, still understandable and candid",
+    visualLock:
+      "All main characters are miniaturized adult executives with mature adult faces and adult body proportions. No babies, no children, no minors, no infant features, no celebrity likenesses.",
+    backgroundLock:
+      "Background figures should also be anonymous tiny adult CEOs. Avoid normal-sized people, children, babies, famous faces, or recognizable public figures."
+  },
   "luxury-day": {
     brand: "RICHCHECK",
     interviewee:

@@ -12,6 +12,11 @@ const {
   videoUriFromOperation,
   VEO_DRAFT_MODEL
 } = require("../src/providers/googleVeoProvider");
+const {
+  OpenAIImageProvider,
+  buildKeyframePrompt,
+  imageGenerationUrl
+} = require("../src/providers/openaiImageProvider");
 
 test("mock provider exposes queued to running to completed states", () => {
   const provider = new MockVideoProvider();
@@ -149,4 +154,78 @@ test("Google Veo maps long-running operation states and result URI", () => {
     }),
     "https://example.com/video.mp4"
   );
+});
+
+test("GPT Image keyframe provider writes base64 output for VectorEngine-compatible endpoint", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gpt-keyframe-"));
+  const previousFetch = global.fetch;
+  const calls = [];
+  global.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return {
+      ok: true,
+      json: async () => ({
+        created: 1,
+        data: [{ b64_json: Buffer.from("fake-png").toString("base64") }],
+        quality: "medium",
+        output_format: "png"
+      })
+    };
+  };
+
+  try {
+    const provider = new OpenAIImageProvider({
+      apiKey: "vector-key",
+      baseUrl: "https://vectorengine.example/v1/",
+      model: "gpt-image-2",
+      size: "720x1280"
+    });
+    const result = await provider.generateKeyframe({
+      generationId: "gen_1",
+      brief: { brand: "LUEL.AI" },
+      shot: {
+        id: "hook",
+        order: 1,
+        title: "Hook frame",
+        type: "two_shot",
+        prompt: "Vertical 9:16 smartphone video frame grab. NOBODY looks directly at the camera."
+      },
+      mode: "single_test_shot",
+      outputDir: dir
+    });
+
+    assert.equal(calls[0].url, "https://vectorengine.example/v1/images/generations");
+    assert.equal(calls[0].options.headers.Authorization, "Bearer vector-key");
+    const body = JSON.parse(calls[0].options.body);
+    assert.equal(body.model, "gpt-image-2");
+    assert.equal(body.size, "720x1280");
+    assert.equal(body.output_format, "png");
+    assert.match(body.prompt, /SOP shot prompt/);
+    assert.equal(fs.readFileSync(result.localPath, "utf8"), "fake-png");
+    assert.equal(result.previewUrl, "/generated/gen_1/keyframes/01-hook.png");
+  } finally {
+    global.fetch = previousFetch;
+  }
+});
+
+test("GPT Image keyframe prompt keeps street interview image constraints", () => {
+  const prompt = buildKeyframePrompt({
+    brief: { brand: "STREETBEAT" },
+    shot: {
+      order: 1,
+      title: "Hook",
+      type: "two_shot",
+      prompt: "Vertical 9:16 smartphone video frame grab. NO on-screen text."
+    },
+    mode: "luel_30s"
+  });
+
+  assert.match(prompt, /photorealistic keyframe/i);
+  assert.match(prompt, /Do not include captions/i);
+  assert.match(prompt, /synthetic adults/i);
+  assert.match(prompt, /STREETBEAT/);
+});
+
+test("GPT Image generation URL trims base URL slashes", () => {
+  assert.equal(imageGenerationUrl("https://gateway.example/v1///"), "https://gateway.example/v1/images/generations");
 });

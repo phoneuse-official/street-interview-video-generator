@@ -45,6 +45,7 @@ function normalizeBrief(input = {}) {
     lighting: nonEmpty(input.lighting, DEFAULT_BRIEF.lighting),
     outfitAction: nonEmpty(input.outfitAction, DEFAULT_BRIEF.outfitAction),
     vibe: nonEmpty(input.vibe, DEFAULT_BRIEF.vibe),
+    customFramePrompt: nonEmpty(input.customFramePrompt, ""),
     qualityMode,
     platform: nonEmpty(input.platform, DEFAULT_BRIEF.platform),
     brand: nonEmpty(input.brand, DEFAULT_BRIEF.brand).toUpperCase(),

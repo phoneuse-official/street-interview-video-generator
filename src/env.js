@@ -1,8 +1,9 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
-function loadDotEnv(filePath = path.join(process.cwd(), ".env")) {
+function loadDotEnv(filePath = path.join(process.cwd(), ".env"), options = {}) {
   if (!fs.existsSync(filePath)) return;
+  const override = Boolean(options.override);
   const lines = fs.readFileSync(filePath, "utf8").split(/\r?\n/);
   for (const line of lines) {
     const trimmed = line.trim();
@@ -11,7 +12,7 @@ function loadDotEnv(filePath = path.join(process.cwd(), ".env")) {
     if (eq === -1) continue;
     const key = trimmed.slice(0, eq).trim();
     let value = trimmed.slice(eq + 1).trim();
-    if (!key || process.env[key]) continue;
+    if (!key || (process.env[key] && !override)) continue;
     if (
       (value.startsWith('"') && value.endsWith('"')) ||
       (value.startsWith("'") && value.endsWith("'"))

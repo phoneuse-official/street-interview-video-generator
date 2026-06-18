@@ -3,128 +3,168 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Street Interview Video Generator</title>
+    <title>Street Interview Workflow</title>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
-    <main class="app-shell">
-      <section class="control-panel">
-        <div class="brand-row">
-          <div>
-            <p class="eyebrow">AI video workflow</p>
-            <h1>Street Interview Generator</h1>
-          </div>
-          <span class="status-pill" id="healthStatus">Checking</span>
+    <main class="app-shell wizard-shell">
+      <header class="top-bar">
+        <div>
+          <p class="eyebrow">Street Interview Pipeline</p>
+          <h1>Build from a first frame</h1>
         </div>
-
-        <div class="reference-strip" id="referenceStrip"></div>
-
-        <form id="briefForm" class="brief-form">
-          <label>
-            Interviewee
-            <textarea name="interviewee" rows="4"></textarea>
-          </label>
-          <label>
-            Interviewer
-            <textarea name="interviewer" rows="3"></textarea>
-          </label>
-          <label>
-            Location
-            <textarea name="location" rows="3"></textarea>
-          </label>
-          <label>
-            Lighting
-            <textarea name="lighting" rows="2"></textarea>
-          </label>
-          <label>
-            Outfit / Action
-            <textarea name="outfitAction" rows="2"></textarea>
-          </label>
-          <label>
-            Vibe
-            <textarea name="vibe" rows="2"></textarea>
-          </label>
-
-          <div class="field-grid">
-            <label>
-              Style
-              <select name="qualityMode">
-                <option value="sharp_clean">Sharp and clean</option>
-                <option value="raw_gritty">Raw and gritty</option>
-              </select>
-            </label>
-            <label>
-              Brand
-              <input name="brand" value="STREETBEAT" />
-            </label>
-            <label>
-              Clear subjects
-              <input name="subjectCount" type="number" min="1" max="6" value="2" />
-            </label>
-            <label>
-              Provider
-              <select name="provider">
-                <option value="mock">Local mock</option>
-                <option value="google_veo">Google Veo native audio</option>
-                <option value="fal_kling">fal Kling</option>
-                <option value="runway">Runway slot</option>
-                <option value="luma">Luma slot</option>
-                <option value="openai_sora">Sora slot</option>
-              </select>
-            </label>
-            <label>
-              Mode
-              <select name="generationMode">
-                <option value="single_test_shot">Single test shot</option>
-                <option value="luel_30s">Luel 30s campaign</option>
-              </select>
-            </label>
-          </div>
-
-          <div id="campaignPanel" class="campaign-panel hidden"></div>
-
-          <label class="check-row">
-            <input name="usesRealPeople" type="checkbox" checked />
-            Uses authorized real-person references
-          </label>
-          <label class="check-row">
-            <input name="consentConfirmed" type="checkbox" />
-            I confirm rights and consent for all referenced people
-          </label>
-          <label>
-            Consent note
-            <input name="rightsHolderName" placeholder="Name, project, or source of authorization" />
-          </label>
-
-          <div class="button-row">
-            <button type="submit">Create generation</button>
-            <button type="button" id="renderButton" disabled>Approve keyframes and render</button>
-            <button type="button" id="assembleButton" disabled>Assemble final cut</button>
-          </div>
-        </form>
-      </section>
-
-      <section class="workspace-panel">
-        <div class="summary-bar">
-          <div>
-            <p class="eyebrow">Generation</p>
-            <h2 id="generationTitle">No generation yet</h2>
-          </div>
+        <div class="top-actions">
+          <span class="status-pill" id="healthStatus">Checking</span>
           <a id="downloadLink" class="download-link hidden" href="#">Download MP4</a>
         </div>
+      </header>
 
-        <div id="warningBox" class="warning-box hidden"></div>
+      <section class="workflow-strip" id="workflowStrip" aria-label="Workflow progress"></section>
 
-        <div class="video-preview">
-          <video id="finalVideo" controls playsinline></video>
-          <div id="emptyVideo" class="empty-video">
-            <span>9:16</span>
-            <p>Generated MP4 preview appears here after approval.</p>
+      <form id="workflowForm" class="wizard-form">
+        <section class="wizard-page active" data-page="frame">
+          <div class="page-copy">
+            <p class="eyebrow">Page 1</p>
+            <h2>Pick the visual setup</h2>
+            <p>Choose one visual reference, or describe a custom setup and let Claude apply the first-frame SOP.</p>
           </div>
-        </div>
 
-        <div class="shot-grid" id="shotGrid"></div>
-      </section>
+          <div class="frame-layout">
+            <section class="panel-section visual-picker">
+              <div class="preset-grid" id="presetGrid"></div>
+              <section id="recentFramesSection" class="recent-frames hidden">
+                <div class="section-head">
+                  <div>
+                    <p class="eyebrow">Saved</p>
+                    <h2>Recent first frames</h2>
+                  </div>
+                </div>
+                <div class="preset-grid compact-grid" id="recentFrameGrid"></div>
+              </section>
+              <details class="advanced-fields">
+                <summary>Generate custom setup with Claude</summary>
+                <label>
+                  Describe the visual idea
+                  <textarea name="setupIdea" rows="4" placeholder="Example: a rainy NYC street interview outside a food cart, interviewer in black jacket, interviewee is shy but stylish, realistic phone video"></textarea>
+                </label>
+                <button type="button" id="expandSetupButton">Apply first-frame SOP</button>
+                <label class="compact-label">
+                  Generated first-frame setup
+                  <textarea name="frameIdea" rows="5"></textarea>
+                </label>
+                <input name="interviewer" type="hidden" />
+                <input name="interviewee" type="hidden" />
+                <input name="location" type="hidden" />
+                <input name="customFramePrompt" type="hidden" />
+                <div class="field-grid compact">
+                  <label>
+                    Brand / mic flag
+                    <input name="brand" value="KLED" />
+                  </label>
+                  <label>
+                    Style
+                    <select name="qualityMode">
+                      <option value="sharp_clean">Sharp and clean</option>
+                      <option value="raw_gritty">Raw and gritty</option>
+                    </select>
+                  </label>
+                </div>
+              </details>
+              <button type="submit" id="generateFrameButton">Generate first frame</button>
+            </section>
+
+            <section class="panel-section frame-preview-panel">
+              <div class="section-head">
+                <div>
+                  <p class="eyebrow">First-frame preview</p>
+                  <h2 id="generationTitle">No first frame yet</h2>
+                </div>
+              </div>
+              <div id="warningBox" class="warning-box hidden"></div>
+              <div class="shot-grid" id="shotGrid"></div>
+              <button type="button" id="toScriptButton" disabled>Use this frame</button>
+            </section>
+          </div>
+        </section>
+
+        <section class="wizard-page" data-page="script">
+          <div class="page-copy">
+            <p class="eyebrow">Page 2</p>
+            <h2>Write the dialogue</h2>
+            <p>Give Claude a short idea, then review or edit the generated 10-second conversation.</p>
+          </div>
+
+          <div class="script-layout">
+            <section class="panel-section">
+              <div class="mode-toggle" role="tablist" aria-label="Script input mode">
+                <button type="button" class="selected" data-script-mode="idea">Idea</button>
+                <button type="button" data-script-mode="script">Script editor</button>
+              </div>
+              <label id="ideaField">
+                Video idea
+                <textarea name="idea" rows="5" placeholder="Ask if they have a side hustle, then introduce Kled as a way to earn from photos, videos, and dashcam footage."></textarea>
+              </label>
+              <label id="scriptField" class="hidden">
+                Generated or edited script
+                <textarea name="script" rows="12" placeholder='Interviewer: "Do you have a side hustle?"&#10;Interviewee: "Yeah, sometimes Uber or DoorDash."'></textarea>
+              </label>
+              <button type="button" id="generateScriptButton">Generate script with Claude</button>
+            </section>
+
+            <section class="panel-section script-preview">
+              <div class="section-head">
+                <div>
+                  <p class="eyebrow">Selected setup</p>
+                  <h2 id="selectedPresetTitle">Kled sidewalk</h2>
+                </div>
+              </div>
+              <div id="scriptFramePreview" class="mini-frame"></div>
+              <button type="button" id="backToFrameButton">Back to first frame</button>
+              <button type="button" id="toVideoButton">Continue to video</button>
+            </section>
+          </div>
+        </section>
+
+        <section class="wizard-page" data-page="video">
+          <div class="page-copy">
+            <p class="eyebrow">Page 3</p>
+            <h2>Review and generate</h2>
+            <p>Submit the approved first frame and final script to Omni, then watch task progress here.</p>
+          </div>
+
+          <section class="review-grid video-page-grid">
+            <div class="video-preview">
+              <video id="finalVideo" controls playsinline></video>
+              <div id="emptyVideo" class="empty-video">
+                <span>9:16</span>
+                <p>Final video preview appears here.</p>
+              </div>
+            </div>
+
+            <aside class="task-panel">
+              <div class="section-head">
+                <div>
+                  <p class="eyebrow">Status</p>
+                  <h2>Task progress</h2>
+                </div>
+              </div>
+              <div id="taskSummary" class="task-summary"></div>
+              <div id="jobList" class="job-list"></div>
+              <div id="taskDiagnostics" class="task-diagnostics hidden"></div>
+              <label>
+                Duration
+                <select name="durationSec">
+                  <option value="10">10 seconds</option>
+                  <option value="8">8 seconds</option>
+                  <option value="6">6 seconds</option>
+                </select>
+              </label>
+              <button type="button" id="backToScriptButton">Back to script</button>
+              <button type="button" id="generateVideoButton" disabled>Generate video with Omni</button>
+            </aside>
+          </section>
+        </section>
+      </form>
     </main>
     <script src="/app.js"></script>
   </body>

@@ -22,19 +22,26 @@ function buildPrompt(brief, shot) {
       : `ONLY ${brief.subjectCount} people in clear focus: the interviewee and interviewer`;
 
   return [
-    `NO on-screen text, captions, subtitles, UI overlays, buttons, progress bars, timestamps, or app chrome.`,
+    `NO on-screen text, captions, subtitles, UI overlays, buttons, progress bars, timestamps, or app chrome. The only allowed readable text is the requested mic-flag brand if visible.`,
     `Vertical 9:16 smartphone video frame grab. ${modeLabel} street interview scene -- looks like a ${brief.platform} screenshot, captured on a real phone.`,
     "",
     `Subject 1 -- Person being interviewed:`,
     `${brief.interviewee}. Outfit/action context: ${brief.outfitAction}. Expression and pose for this shot: ${shot.subjectDirection}. Eye-line goes toward the interviewer or microphone, NOT the camera.`,
     "",
     `Subject 2 -- Interviewer:`,
-    `${brief.interviewer}. Branding: clear, legible bold sans-serif text reading "${brief.brand}" on the mic flag or shirt where visible. Interviewer is focused on the conversation, NOT posing.`,
+    `${brief.interviewer}. Branding: clear, legible bold sans-serif text reading "${brief.brand}" on the mic flag where visible; do not put brand text on clothing, signs, walls, or overlays. Interviewer is focused on the conversation, NOT posing.`,
     "",
     `Environment -- ${brief.location}:`,
     `- ${shot.environmentDirection}`,
     `- Background people are blurred and incidental, never the focal point.`,
     `- Atmosphere feels like a real public street or venue, not a studio set.`,
+    brief.customFramePrompt
+      ? [
+          "",
+          "Custom first-frame SOP:",
+          brief.customFramePrompt
+        ].join("\n")
+      : "",
     "",
     `Image quality:`,
     qualityLines,
@@ -57,7 +64,7 @@ function buildPrompt(brief, shot) {
     `- NOBODY looks directly at the camera.`,
     `- ${clearPeopleConstraint}.`,
     `- NO artificial smoothing, beauty filters, fake bokeh, heavy color grading, or studio fashion photography style.`,
-    `- Required branding text "${brief.brand}" must be clear and legible if it appears.`,
+    `- Required branding text "${brief.brand}" may appear only on the microphone flag; keep every other background sign or logo unreadable.`,
     `- Must look like a real smartphone video frame, not a posed photoshoot.`
   ].join("\n");
 }
