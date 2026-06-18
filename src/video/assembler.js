@@ -1,6 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { spawn } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
 
 function runFfmpeg(args) {
   return new Promise((resolve, reject) => {
@@ -146,6 +146,134 @@ async function downloadUrlToFile(url, outputPath, options = {}) {
   return outputPath;
 }
 
+function hasAudioStream(filePath) {
+  const result = spawnSync("ffprobe", [
+    "-v",
+    "error",
+    "-select_streams",
+    "a",
+    "-show_entries",
+    "stream=codec_type",
+    "-of",
+    "csv=p=0",
+    filePath
+  ], { encoding: "utf8" });
+  return result.status === 0 && /audio/.test(result.stdout || "");
+}
+
+async function renderVerticalSegment({
+  inputPath,
+  outputPath,
+  durationSec,
+  startSec = 0,
+  width = 720,
+  height = 1280,
+  preserveAudio = true
+}) {
+  fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+  const hasAudio = preserveAudio && hasAudioStream(inputPath);
+  const args = ["-y", "-ss", String(Math.max(0, startSec)), "-i", inputPath];
+  if (!hasAudio) {
+    args.push("-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000");
+  }
+  args.push(
+    "-t",
+    String(durationSec),
+    "-map",
+    "0:v:0",
+    "-map",
+    hasAudio ? "0:a:0" : "1:a:0",
+    "-vf",
+    `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}`,
+    "-r",
+    "24",
+    "-c:v",
+    "libx264",
+    "-preset",
+    "veryfast",
+    "-pix_fmt",
+    "yuv420p",
+    "-c:a",
+    "aac",
+    "-ar",
+    "48000",
+    "-ac",
+    "2",
+    "-shortest",
+    "-movflags",
+    "+faststart",
+    outputPath
+  );
+  await runFfmpeg(args);
+  return outputPath;
+}
+
+async function concatRenderedSegments({ clipPaths, outputPath }) {
+  fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+  const concatPath = path.join(path.dirname(outputPath), "concat.txt");
+  fs.writeFileSync(concatPath, clipPaths.map((clip) => `file '${clip.replace(/'/g, "'\\''")}'`).join("\n"));
+  await runFfmpeg(["-y", "-f", "concat", "-safe", "0", "-i", concatPath, "-c", "copy", "-movflags", "+faststart", outputPath]);
+  return outputPath;
+}
+
+async function assembleMvpBrollEdit({
+  firstInterviewPath,
+  secondInterviewPath,
+  brollPath,
+  outputPath,
+  firstDurationSec = 10,
+  secondDurationSec = 10,
+  brollDurationSec = 2.5,
+  brollStartSec = 0,
+  width = 720,
+  height = 1280
+}) {
+  const missing = [firstInterviewPath, secondInterviewPath, brollPath].filter((file) => !file || !fs.existsSync(file));
+  if (missing.length) {
+    const error = new Error(`Missing input media for final edit: ${missing.join(", ")}`);
+    error.statusCode = 422;
+    throw error;
+  }
+  const workDir = path.join(path.dirname(outputPath), "segments");
+  fs.mkdirSync(workDir, { recursive: true });
+  const firstPath = path.join(workDir, "01-interview-a.mp4");
+  const brollOutPath = path.join(workDir, "02-broll.mp4");
+  const secondPath = path.join(workDir, "03-interview-b.mp4");
+  await renderVerticalSegment({
+    inputPath: firstInterviewPath,
+    outputPath: firstPath,
+    durationSec: firstDurationSec,
+    width,
+    height,
+    preserveAudio: true
+  });
+  await renderVerticalSegment({
+    inputPath: brollPath,
+    outputPath: brollOutPath,
+    durationSec: brollDurationSec,
+    startSec: brollStartSec,
+    width,
+    height,
+    preserveAudio: false
+  });
+  await renderVerticalSegment({
+    inputPath: secondInterviewPath,
+    outputPath: secondPath,
+    durationSec: secondDurationSec,
+    width,
+    height,
+    preserveAudio: true
+  });
+  await concatRenderedSegments({ clipPaths: [firstPath, brollOutPath, secondPath], outputPath });
+  return {
+    finalPath: outputPath,
+    clips: [firstPath, brollOutPath, secondPath],
+    durationSec: firstDurationSec + brollDurationSec + secondDurationSec,
+    width,
+    height
+  };
+}
+
 async function sampleVideoFrames({
   inputPath,
   outputDir,
@@ -215,5 +343,9 @@ module.exports = {
   runFfmpeg,
   buildCaptions,
   downloadUrlToFile,
-  sampleVideoFrames
+  sampleVideoFrames,
+  hasAudioStream,
+  renderVerticalSegment,
+  concatRenderedSegments,
+  assembleMvpBrollEdit
 };

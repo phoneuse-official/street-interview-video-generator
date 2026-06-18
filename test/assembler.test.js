@@ -6,7 +6,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { normalizeBrief } = require("../src/domain/briefSchema");
 const { planShots } = require("../src/domain/shotPlanner");
-const { assembleMockVideo } = require("../src/video/assembler");
+const { assembleMockVideo, createMockClip, assembleMvpBrollEdit } = require("../src/video/assembler");
 
 test("mock assembly creates a 9:16 mp4 with an audio stream", async () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "street-video-"));
@@ -35,5 +35,45 @@ test("mock assembly creates a 9:16 mp4 with an audio stream", async () => {
   ]);
   if (probe.status === 0) {
     assert.match(probe.stdout.toString(), /audio/);
+  }
+});
+
+test("MVP B-roll edit stitches two interview clips with a silent B-roll insert", async () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "mvp-broll-"));
+  const first = path.join(temp, "first.mp4");
+  const second = path.join(temp, "second.mp4");
+  const broll = path.join(temp, "broll.mp4");
+  await createMockClip({ shot: { id: "hook", durationSec: 2, order: 1 }, outputPath: first });
+  await createMockClip({ shot: { id: "answer", durationSec: 2, order: 2 }, outputPath: second });
+  await createMockClip({ shot: { id: "cutaway", durationSec: 1, order: 3 }, outputPath: broll });
+
+  const result = await assembleMvpBrollEdit({
+    firstInterviewPath: first,
+    secondInterviewPath: second,
+    brollPath: broll,
+    outputPath: path.join(temp, "final.mp4"),
+    firstDurationSec: 1,
+    secondDurationSec: 1,
+    brollDurationSec: 0.5
+  });
+
+  assert.ok(fs.existsSync(result.finalPath));
+  assert.equal(result.durationSec, 2.5);
+  const probe = spawnSync("ffprobe", [
+    "-v",
+    "error",
+    "-show_entries",
+    "stream=width,height,codec_type",
+    "-of",
+    "json",
+    result.finalPath
+  ]);
+  if (probe.status === 0) {
+    const data = JSON.parse(probe.stdout.toString());
+    const video = data.streams.find((stream) => stream.codec_type === "video");
+    const audio = data.streams.find((stream) => stream.codec_type === "audio");
+    assert.equal(video.width, 720);
+    assert.equal(video.height, 1280);
+    assert.ok(audio);
   }
 });

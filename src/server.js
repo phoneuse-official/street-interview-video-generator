@@ -7,10 +7,11 @@ const { createStorage } = require("./storage");
 const { normalizeBrief, validateBrief, assertRealPersonConsent, normalizeProvider } = require("./domain/briefSchema");
 const { planShots, estimateDuration } = require("./domain/shotPlanner");
 const { planBrollInsertions } = require("./domain/brollPlanner");
+const { loadKledBrollLibrary, chooseKledBrollForMvp, DEFAULT_KLED_BROLL_DIR } = require("./domain/kledBrollLibrary");
 const { createProvider, listProviders } = require("./providers");
 const { OpenAIImageProvider } = require("./providers/openaiImageProvider");
 const { GeminiVisionProvider } = require("./providers/geminiVisionProvider");
-const { downloadUrlToFile } = require("./video/assembler");
+const { downloadUrlToFile, assembleMvpBrollEdit } = require("./video/assembler");
 
 loadDotEnv();
 loadDotEnv(path.join(process.cwd(), ".env.local"), { override: true });
@@ -26,6 +27,7 @@ const visionProvider = new GeminiVisionProvider();
 const DEFAULT_SCRIPT_MODEL = process.env.SCRIPT_MODEL || "claude-sonnet-4-6";
 const OMNI_BASE_URL = String(process.env.OMNI_BASE_URL || process.env.APIMART_BASE_URL || "https://api.apimart.ai/v1").replace(/\/+$/, "");
 const OMNI_MODEL = process.env.OMNI_MODEL || "Omni-Flash-Ext";
+const KLED_BROLL_DIR = process.env.KLED_BROLL_DIR || DEFAULT_KLED_BROLL_DIR;
 
 const REFERENCE_IMAGES = [
   {
@@ -914,6 +916,66 @@ async function planBroll(req, res) {
   sendJson(res, 200, result);
 }
 
+async function listKledBrollAssets(req, res) {
+  const library = await loadKledBrollLibrary({
+    sourceDir: KLED_BROLL_DIR,
+    workDir: path.join(GENERATED_DIR, "broll-library", "kled")
+  });
+  sendJson(res, 200, library);
+}
+
+async function createMvpBrollEdit(req, res) {
+  const body = await readBody(req);
+  const firstInterviewPath = resolveLocalMediaPath(body.firstInterviewPath);
+  const secondInterviewPath = resolveLocalMediaPath(body.secondInterviewPath);
+  if (!firstInterviewPath || !fs.existsSync(firstInterviewPath)) {
+    sendJson(res, 422, { error: "FIRST_INTERVIEW_REQUIRED", message: "Provide firstInterviewPath for an existing local video." });
+    return;
+  }
+  if (!secondInterviewPath || !fs.existsSync(secondInterviewPath)) {
+    sendJson(res, 422, { error: "SECOND_INTERVIEW_REQUIRED", message: "Provide secondInterviewPath for an existing local video." });
+    return;
+  }
+
+  const editId = createId("edit");
+  const outputRoot = path.join(GENERATED_DIR, "final-edits", editId);
+  const brollLibrary = await loadKledBrollLibrary({
+    sourceDir: body.brollDir || KLED_BROLL_DIR,
+    workDir: path.join(outputRoot, "broll-library")
+  });
+  const brollChoice = await chooseKledBrollForMvp({
+    assets: brollLibrary.assets,
+    script: String(body.script || ""),
+    visionProvider: body.useVision === false ? null : visionProvider,
+    baseInsertSec: Number.parseFloat(body.baseInsertSec || 10) || 10,
+    brollDurationSec: Number.parseFloat(body.brollDurationSec || 2.5) || 2.5
+  });
+  const finalPath = path.join(outputRoot, "final-mvp-broll.mp4");
+  const assembly = await assembleMvpBrollEdit({
+    firstInterviewPath,
+    secondInterviewPath,
+    brollPath: brollChoice.selectedAsset.file,
+    outputPath: finalPath,
+    firstDurationSec: Number.parseFloat(body.firstDurationSec || 10) || 10,
+    secondDurationSec: Number.parseFloat(body.secondDurationSec || 10) || 10,
+    brollDurationSec: brollChoice.brollDurationSec,
+    brollStartSec: brollChoice.decision.useStartSec || 0
+  });
+  const result = {
+    id: editId,
+    status: "completed",
+    firstInterviewPath,
+    secondInterviewPath,
+    brollLibrary,
+    brollChoice,
+    assembly,
+    finalVideoUrl: `/generated/final-edits/${editId}/final-mvp-broll.mp4`,
+    createdAt: new Date().toISOString()
+  };
+  fs.writeFileSync(path.join(outputRoot, "edit.json"), JSON.stringify(result, null, 2));
+  sendJson(res, 200, result);
+}
+
 async function handleApi(req, res, url) {
   if (req.method === "GET" && url.pathname === "/api/health") {
     sendJson(res, 200, {
@@ -979,6 +1041,14 @@ async function handleApi(req, res, url) {
   }
   if (req.method === "POST" && url.pathname === "/api/broll/plan") {
     await planBroll(req, res);
+    return;
+  }
+  if (req.method === "GET" && url.pathname === "/api/broll/kled-assets") {
+    await listKledBrollAssets(req, res);
+    return;
+  }
+  if (req.method === "POST" && url.pathname === "/api/final-edits/mvp-broll") {
+    await createMvpBrollEdit(req, res);
     return;
   }
   if (req.method === "GET" && url.pathname.startsWith("/api/reference-images/")) {

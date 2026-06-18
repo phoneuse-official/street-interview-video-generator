@@ -13,6 +13,8 @@ Current pipeline:
 
 Generated media and task state are stored under `.data/`, which is intentionally ignored by git.
 
+Official Kled B-roll classification and MVP edit notes are in `docs/kled-broll-library.md`.
+
 ## Run
 
 ```sh
@@ -33,6 +35,8 @@ Open `http://127.0.0.1:4317`.
 - `GET /api/generations/:id/download`: downloads the completed MP4.
 - `POST /api/vision/analyze-image`: analyzes a local frame or B-roll thumbnail through Gemini Vision for future edit-point and B-roll decisions.
 - `POST /api/broll/plan`: samples a local interview video, asks Gemini Vision for full-screen B-roll insertion slots, and stores the decision JSON under `.data/generated/broll-plans/`.
+- `GET /api/broll/kled-assets`: lists official Kled B-roll assets from `KLED_BROLL_DIR`.
+- `POST /api/final-edits/mvp-broll`: creates the MVP publish edit: 10s interview A + 2.5s Gemini-selected Kled B-roll + 10s interview B.
 
 ## Environment
 
@@ -54,6 +58,8 @@ GEMINI_VISION_TEMPERATURE=0
 OMNI_API_KEY=your_apimart_key
 OMNI_BASE_URL=https://api.apimart.ai/v1
 OMNI_MODEL=Omni-Flash-Ext
+
+KLED_BROLL_DIR=/Users/abdullaababakre/Documents/kled ad broll
 ```
 
 Optional settings:
