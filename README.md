@@ -31,6 +31,8 @@ Open `http://127.0.0.1:4317`.
 - `POST /api/generations/:id/omni-video`: uploads the selected first frame to APIMart and submits an Omni-Flash-Ext image-to-video task.
 - `GET /api/generations/:id`: refreshes generation state, including Omni task status and diagnostics.
 - `GET /api/generations/:id/download`: downloads the completed MP4.
+- `POST /api/vision/analyze-image`: analyzes a local frame or B-roll thumbnail through Gemini Vision for future edit-point and B-roll decisions.
+- `POST /api/broll/plan`: samples a local interview video, asks Gemini Vision for full-screen B-roll insertion slots, and stores the decision JSON under `.data/generated/broll-plans/`.
 
 ## Environment
 
@@ -40,6 +42,14 @@ Create `.env.local` in this folder:
 OPENAI_API_KEY=your_vectorengine_or_openai_compatible_key
 OPENAI_BASE_URL=https://api.vectorengine.ai/v1
 OPENAI_IMAGE_MODEL=gpt-image-2
+
+GEMINI_VISION_API_KEY=your_separate_vectorengine_gemini_vision_key
+GEMINI_VISION_BASE_URL=https://api.vectorengine.ai/v1
+GEMINI_VISION_MODEL=gemini-3.1-pro-preview
+GEMINI_VISION_FAST_MODEL=gemini-3.1-flash-preview
+GEMINI_VISION_MAX_IMAGE_EDGE=768
+GEMINI_VISION_JPEG_QUALITY=72
+GEMINI_VISION_TEMPERATURE=0
 
 OMNI_API_KEY=your_apimart_key
 OMNI_BASE_URL=https://api.apimart.ai/v1

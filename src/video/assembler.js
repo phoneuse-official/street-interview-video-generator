@@ -146,6 +146,47 @@ async function downloadUrlToFile(url, outputPath, options = {}) {
   return outputPath;
 }
 
+async function sampleVideoFrames({
+  inputPath,
+  outputDir,
+  fps = 1,
+  maxFrames = 12,
+  width = 432,
+  startSec = 0
+}) {
+  if (!inputPath || !fs.existsSync(inputPath)) {
+    const error = new Error("A local video file is required for frame sampling.");
+    error.statusCode = 422;
+    throw error;
+  }
+  fs.mkdirSync(outputDir, { recursive: true });
+  const framePattern = path.join(outputDir, "frame-%03d.jpg");
+  const args = [
+    "-y",
+    "-ss",
+    String(Math.max(0, startSec)),
+    "-i",
+    inputPath,
+    "-vf",
+    `fps=${fps},scale=${width}:-2`,
+    "-frames:v",
+    String(maxFrames),
+    "-q:v",
+    "4",
+    framePattern
+  ];
+  await runFfmpeg(args);
+  return fs
+    .readdirSync(outputDir)
+    .filter((name) => /^frame-\d+\.jpg$/.test(name))
+    .sort()
+    .map((name, index) => ({
+      index,
+      timeSec: startSec + index / fps,
+      localPath: path.join(outputDir, name)
+    }));
+}
+
 function formatSrtTime(seconds) {
   const whole = Math.floor(seconds);
   const ms = Math.round((seconds - whole) * 1000);
@@ -173,5 +214,6 @@ module.exports = {
   createMockClip,
   runFfmpeg,
   buildCaptions,
-  downloadUrlToFile
+  downloadUrlToFile,
+  sampleVideoFrames
 };

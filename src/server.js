@@ -6,8 +6,10 @@ const { createId } = require("./id");
 const { createStorage } = require("./storage");
 const { normalizeBrief, validateBrief, assertRealPersonConsent, normalizeProvider } = require("./domain/briefSchema");
 const { planShots, estimateDuration } = require("./domain/shotPlanner");
+const { planBrollInsertions } = require("./domain/brollPlanner");
 const { createProvider, listProviders } = require("./providers");
 const { OpenAIImageProvider } = require("./providers/openaiImageProvider");
+const { GeminiVisionProvider } = require("./providers/geminiVisionProvider");
 const { downloadUrlToFile } = require("./video/assembler");
 
 loadDotEnv();
@@ -20,6 +22,7 @@ const PUBLIC_DIR = path.join(ROOT, "public");
 const storage = createStorage();
 const GENERATED_DIR = path.join(storage.dataDir, "generated");
 const imageProvider = new OpenAIImageProvider();
+const visionProvider = new GeminiVisionProvider();
 const DEFAULT_SCRIPT_MODEL = process.env.SCRIPT_MODEL || "claude-sonnet-4-6";
 const OMNI_BASE_URL = String(process.env.OMNI_BASE_URL || process.env.APIMART_BASE_URL || "https://api.apimart.ai/v1").replace(/\/+$/, "");
 const OMNI_MODEL = process.env.OMNI_MODEL || "Omni-Flash-Ext";
@@ -387,6 +390,12 @@ function contentTypeForFile(filePath) {
   if (ext === ".jpg" || ext === ".jpeg") return "image/jpeg";
   if (ext === ".webp") return "image/webp";
   return "image/png";
+}
+
+function resolveLocalMediaPath(filePath) {
+  const requested = String(filePath || "").trim();
+  if (!requested) return "";
+  return path.isAbsolute(requested) ? requested : path.resolve(ROOT, requested);
 }
 
 function valueAtPath(source, pathParts) {
@@ -860,6 +869,51 @@ async function refreshGeneration(generation) {
   return generation;
 }
 
+async function analyzeVisionImage(req, res) {
+  const body = await readBody(req);
+  const imagePath = resolveLocalMediaPath(body.imagePath);
+  if (!imagePath || !fs.existsSync(imagePath)) {
+    sendJson(res, 422, {
+      error: "VISION_IMAGE_REQUIRED",
+      message: "Provide imagePath for an existing local image file."
+    });
+    return;
+  }
+
+  const result = await visionProvider.analyzeImage({
+    imagePath,
+    prompt: body.prompt,
+    maxTokens: Math.min(Math.max(Number.parseInt(body.maxTokens || 420, 10) || 420, 80), 1200)
+  });
+  sendJson(res, 200, {
+    ...result,
+    imagePath
+  });
+}
+
+async function planBroll(req, res) {
+  const body = await readBody(req);
+  const videoPath = resolveLocalMediaPath(body.videoPath);
+  if (!videoPath || !fs.existsSync(videoPath)) {
+    sendJson(res, 422, {
+      error: "BROLL_VIDEO_REQUIRED",
+      message: "Provide videoPath for an existing local interview video file."
+    });
+    return;
+  }
+  const result = await planBrollInsertions({
+    videoPath,
+    outputRoot: path.join(GENERATED_DIR, "broll-plans"),
+    visionProvider,
+    script: String(body.script || ""),
+    targetDurationSec: Math.min(Math.max(Number.parseInt(body.targetDurationSec || 20, 10) || 20, 8), 90),
+    fps: Math.min(Math.max(Number.parseFloat(body.fps || 1) || 1, 0.25), 2),
+    maxFrames: Math.min(Math.max(Number.parseInt(body.maxFrames || 12, 10) || 12, 3), 30),
+    brollOptions: Array.isArray(body.brollOptions) ? body.brollOptions.map(String).slice(0, 20) : []
+  });
+  sendJson(res, 200, result);
+}
+
 async function handleApi(req, res, url) {
   if (req.method === "GET" && url.pathname === "/api/health") {
     sendJson(res, 200, {
@@ -877,6 +931,20 @@ async function handleApi(req, res, url) {
         notes: imageProvider.configured()
           ? "GPT Image keyframes are generated before video approval for live video providers."
           : "Set VECTORENGINE_API_KEY and VECTORENGINE_OPENAI_BASE_URL, or OPENAI_API_KEY, to enable GPT Image keyframes."
+      },
+      visionProvider: {
+        id: visionProvider.id,
+        label: visionProvider.label,
+        configured: visionProvider.configured(),
+        model: visionProvider.model,
+        fastModel: visionProvider.fastModel,
+        baseUrl: visionProvider.baseUrl,
+        maxImageEdge: visionProvider.maxImageEdge,
+        jpegQuality: visionProvider.jpegQuality,
+        temperature: visionProvider.temperature,
+        notes: visionProvider.configured()
+          ? "Gemini vision can analyze frames, B-roll, and edit points."
+          : "Set GEMINI_VISION_API_KEY for the separate VectorEngine Gemini vision channel."
       },
       referenceImages: REFERENCE_IMAGES.map(({ id, label }) => ({ id, label }))
     });
@@ -903,6 +971,14 @@ async function handleApi(req, res, url) {
   }
   if (req.method === "POST" && url.pathname === "/api/setups/expand") {
     await expandSetup(req, res);
+    return;
+  }
+  if (req.method === "POST" && url.pathname === "/api/vision/analyze-image") {
+    await analyzeVisionImage(req, res);
+    return;
+  }
+  if (req.method === "POST" && url.pathname === "/api/broll/plan") {
+    await planBroll(req, res);
     return;
   }
   if (req.method === "GET" && url.pathname.startsWith("/api/reference-images/")) {

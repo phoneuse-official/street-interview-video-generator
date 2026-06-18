@@ -1,4 +1,5 @@
 const { MockVideoProvider } = require("./mockProvider");
+const { GeminiVisionProvider } = require("./geminiVisionProvider");
 
 class OmniApimartProvider {
   constructor() {
@@ -53,6 +54,13 @@ function listProviders() {
       notes: "Current production image-to-video path. Uses the approved first frame and final script."
     },
     {
+      id: "gemini_vision",
+      label: "Gemini vision analyzer",
+      live: true,
+      configured: new GeminiVisionProvider().configured(),
+      notes: "Analyzes generated frames and B-roll through a separate VectorEngine/OpenAI-compatible Gemini vision key."
+    },
+    {
       id: "mock",
       label: "Local Mock Renderer",
       live: false,
@@ -62,4 +70,4 @@ function listProviders() {
   ];
 }
 
-module.exports = { createProvider, listProviders, OmniApimartProvider };
+module.exports = { createProvider, listProviders, OmniApimartProvider, GeminiVisionProvider };

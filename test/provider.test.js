@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { spawnSync } = require("node:child_process");
 const { MockVideoProvider } = require("../src/providers/mockProvider");
 const { createProvider, listProviders, OmniApimartProvider } = require("../src/providers");
 const {
@@ -10,6 +11,11 @@ const {
   buildKeyframePrompt,
   imageGenerationUrl
 } = require("../src/providers/openaiImageProvider");
+const {
+  GeminiVisionProvider,
+  chatCompletionsUrl,
+  parseChatResponse
+} = require("../src/providers/geminiVisionProvider");
 
 test("mock provider exposes queued to running to completed states", () => {
   const provider = new MockVideoProvider();
@@ -23,7 +29,7 @@ test("mock provider exposes queued to running to completed states", () => {
 
 test("provider registry exposes only the current workflow providers", () => {
   const providers = listProviders().map((provider) => provider.id);
-  assert.deepEqual(providers, ["openai_image", "omni_apimart", "mock"]);
+  assert.deepEqual(providers, ["openai_image", "omni_apimart", "gemini_vision", "mock"]);
   assert.ok(createProvider("omni_apimart") instanceof OmniApimartProvider);
 });
 
@@ -107,4 +113,76 @@ test("GPT Image keyframe prompt keeps street interview image constraints", () =>
 
 test("GPT Image generation URL trims base URL slashes", () => {
   assert.equal(imageGenerationUrl("https://gateway.example/v1///"), "https://gateway.example/v1/images/generations");
+});
+
+test("Gemini vision provider sends local images through multimodal chat", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gemini-vision-"));
+  const imagePath = path.join(dir, "frame.jpg");
+  spawnSync("ffmpeg", [
+    "-y",
+    "-f",
+    "lavfi",
+    "-i",
+    "color=c=red:s=1200x800:d=0.1",
+    "-frames:v",
+    "1",
+    imagePath
+  ]);
+  assert.ok(fs.existsSync(imagePath));
+  const previousFetch = global.fetch;
+  const calls = [];
+  global.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return {
+      ok: true,
+      text: async () =>
+        JSON.stringify({
+          model: "gemini-2.5-flash-nothinking",
+          choices: [{ message: { content: "Two people are doing a street interview near a food truck." } }],
+          usage: { total_tokens: 12 }
+        })
+    };
+  };
+
+  try {
+    const provider = new GeminiVisionProvider({
+      apiKey: "vision-key",
+      baseUrl: "https://vectorengine.example/v1/",
+      model: "gemini-2.5-flash-nothinking",
+      maxImageEdge: 768,
+      jpegQuality: 72
+    });
+    const result = await provider.analyzeImage({ imagePath, prompt: "Describe it." });
+
+    assert.equal(calls[0].url, "https://vectorengine.example/v1/chat/completions");
+    assert.equal(calls[0].options.headers.Authorization, "Bearer vision-key");
+    const body = JSON.parse(calls[0].options.body);
+    assert.equal(body.model, "gemini-2.5-flash-nothinking");
+    assert.equal(body.messages[0].content[0].text, "Describe it.");
+    assert.match(body.messages[0].content[1].image_url.url, /^data:image\/jpeg;base64,/);
+    assert.match(result.analysis, /street interview/);
+    assert.equal(result.image.maxEdge, 768);
+    assert.equal(result.image.jpegQuality, 72);
+    assert.ok(result.image.bytes > 0);
+  } finally {
+    global.fetch = previousFetch;
+  }
+});
+
+test("Gemini vision helpers parse gateway stream responses", () => {
+  const text = [
+    'data: {"choices":[{"delta":{"content":"street "}}]}',
+    "",
+    'data: {"choices":[{"delta":{"content":"interview"}}],"usage":{"total_tokens":4}}',
+    "",
+    "data: [DONE]"
+  ].join("\n");
+
+  assert.equal(chatCompletionsUrl("https://gateway.example/v1///"), "https://gateway.example/v1/chat/completions");
+  assert.deepEqual(parseChatResponse(text), {
+    content: "street interview",
+    usage: { total_tokens: 4 },
+    model: null,
+    raw: { stream: true }
+  });
 });
