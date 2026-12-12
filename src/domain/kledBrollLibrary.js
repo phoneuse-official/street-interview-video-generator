@@ -3,7 +3,6 @@ const path = require("node:path");
 const { createId } = require("../id");
 const { runFfmpeg } = require("../video/assembler");
 
-const DEFAULT_KLED_BROLL_DIR = "/Users/abdullaababakre/Documents/kled ad broll";
 const BROLL_CATEGORIES = new Set([
   "album_image_selection",
   "upload_process",
@@ -41,8 +40,8 @@ function describeCategory(category) {
   return descriptions[category] || descriptions.conditional_other;
 }
 
-function listKledBrollFiles(sourceDir = DEFAULT_KLED_BROLL_DIR) {
-  if (!fs.existsSync(sourceDir)) return [];
+function listKledBrollFiles(sourceDir) {
+  if (!sourceDir || !fs.existsSync(sourceDir)) return [];
   return fs
     .readdirSync(sourceDir)
     .filter((name) => /\.(mp4|mov|m4v|webm)$/i.test(name))
@@ -73,7 +72,7 @@ async function ensureBrollPreview({ file, outputDir }) {
   return previewFrame;
 }
 
-async function loadKledBrollLibrary({ sourceDir = DEFAULT_KLED_BROLL_DIR, workDir }) {
+async function loadKledBrollLibrary({ sourceDir = null, workDir }) {
   const previewDir = path.join(workDir, "preview-frames");
   const assets = [];
   for (const file of listKledBrollFiles(sourceDir)) {
@@ -196,7 +195,6 @@ async function chooseKledBrollForMvp({
 }
 
 module.exports = {
-  DEFAULT_KLED_BROLL_DIR,
   categoryFromFilename,
   listKledBrollFiles,
   loadKledBrollLibrary,

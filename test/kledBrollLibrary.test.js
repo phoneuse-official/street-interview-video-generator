@@ -3,10 +3,17 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const {
   categoryFromFilename,
+  loadKledBrollLibrary,
   fallbackScoreAsset,
   normalizeBrollChoiceJson,
   chooseKledBrollForMvp
 } = require("../src/domain/kledBrollLibrary");
+
+test("Kled B-roll library is empty without a configured source", async () => {
+  const library = await loadKledBrollLibrary({ workDir: process.cwd() });
+  assert.equal(library.sourceDir, null);
+  assert.deepEqual(library.assets, []);
+});
 
 test("Kled B-roll filenames map to useful categories", () => {
   assert.equal(categoryFromFilename("kled-ig-wallet-proof.mp4"), "cashout");

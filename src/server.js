@@ -7,7 +7,7 @@ const { createStorage } = require("./storage");
 const { normalizeBrief, validateBrief, assertRealPersonConsent, normalizeProvider } = require("./domain/briefSchema");
 const { planShots, estimateDuration } = require("./domain/shotPlanner");
 const { planBrollInsertions } = require("./domain/brollPlanner");
-const { loadKledBrollLibrary, chooseKledBrollForMvp, DEFAULT_KLED_BROLL_DIR } = require("./domain/kledBrollLibrary");
+const { loadKledBrollLibrary, chooseKledBrollForMvp } = require("./domain/kledBrollLibrary");
 const { createProvider, listProviders } = require("./providers");
 const { OpenAIImageProvider } = require("./providers/openaiImageProvider");
 const { GeminiVisionProvider } = require("./providers/geminiVisionProvider");
@@ -27,7 +27,7 @@ const visionProvider = new GeminiVisionProvider();
 const DEFAULT_SCRIPT_MODEL = process.env.SCRIPT_MODEL || "claude-sonnet-4-6";
 const OMNI_BASE_URL = String(process.env.OMNI_BASE_URL || process.env.APIMART_BASE_URL || "https://api.apimart.ai/v1").replace(/\/+$/, "");
 const OMNI_MODEL = process.env.OMNI_MODEL || "Omni-Flash-Ext";
-const KLED_BROLL_DIR = process.env.KLED_BROLL_DIR || DEFAULT_KLED_BROLL_DIR;
+const KLED_BROLL_DIR = process.env.KLED_BROLL_DIR || null;
 
 const REFERENCE_IMAGES = [
   {
